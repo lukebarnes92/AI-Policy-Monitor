@@ -1,0 +1,366 @@
+{% extends "base.html" %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  #policy-map { height: 430px; background: #c8ddf0; }
+  .leaflet-popup-content-wrapper { border-radius: .45rem; }
+  .leaflet-popup-content { margin: .6rem .8rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+{# ── World map ── #}
+<div class="card mb-4">
+  <div class="card-header py-2 d-flex justify-content-between align-items-center">
+    <span style="font-size:.8rem;font-weight:700;color:#12182b;text-transform:uppercase;letter-spacing:.05em">Policy Coverage Map</span>
+    <span class="text-muted" style="font-size:.75rem">Click a highlighted country for details</span>
+  </div>
+  <div class="card-body p-0" style="overflow:hidden;border-bottom-left-radius:.5rem;border-bottom-right-radius:.5rem">
+    <div id="policy-map"></div>
+  </div>
+</div>
+
+{# ── Stats row ── #}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card stat-card h-100" style="--accent:#4a6cf7">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Total Policies</div>
+        <div class="fs-2 fw-bold">{{ stats.total_policies }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card stat-card h-100" style="--accent:#dc3545">
+      <div class="card-body">
+        <div class="text-muted small mb-1">High Significance</div>
+        <div class="fs-2 fw-bold text-danger">{{ stats.by_significance.get('high', 0) }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card stat-card h-100" style="--accent:#fd7e14">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Medium Significance</div>
+        <div class="fs-2 fw-bold" style="color:#fd7e14">{{ stats.by_significance.get('medium', 0) }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card stat-card h-100" style="--accent:#198754">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Low Significance</div>
+        <div class="fs-2 fw-bold text-success">{{ stats.by_significance.get('low', 0) }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ── Region breakdown + Last run ── #}
+<div class="row g-3 mb-4">
+  <div class="col-md-8">
+    <div class="card h-100">
+      <div class="card-body">
+        <h6 class="text-muted mb-3">By Region</h6>
+        {% if stats.by_region %}
+          {% set max_n = stats.by_region[0][1] %}
+          {% for region, n in stats.by_region %}
+          <div class="d-flex align-items-center mb-2">
+            <div class="text-end text-muted me-2" style="width:170px;font-size:.8rem;white-space:nowrap">{{ region }}</div>
+            <div class="flex-grow-1 me-2 bg-light rounded" style="height:10px">
+              <div class="region-bar" style="width:{{ ((n / max_n) * 100)|int }}%"></div>
+            </div>
+            <div style="width:28px;font-size:.8rem;font-weight:600">{{ n }}</div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <p class="text-muted small">No data yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h6 class="text-muted mb-3">Last Fetch Run</h6>
+        {% if stats.last_run %}
+          <div class="mb-3">
+            <span class="text-muted small">Date</span><br>
+            <strong>{{ stats.last_run.started_at[:10] }}</strong>
+          </div>
+          <div class="d-flex gap-4">
+            <div>
+              <span class="text-muted small">New</span><br>
+              <strong class="text-success">+{{ stats.last_run.new_count or 0 }}</strong>
+            </div>
+            <div>
+              <span class="text-muted small">Updated</span><br>
+              <strong style="color:#fd7e14">~{{ stats.last_run.updated_count or 0 }}</strong>
+            </div>
+            <div>
+              <span class="text-muted small">Total runs</span><br>
+              <strong>{{ stats.run_count }}</strong>
+            </div>
+          </div>
+          <div class="mt-3">
+            <a href="/runs" class="btn btn-outline-secondary btn-sm">View all runs</a>
+          </div>
+        {% else %}
+          <p class="text-muted small mb-0">No runs yet. Run <code>fetch_policies.py</code> first.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ── Filter form ── #}
+<div class="card mb-3">
+  <div class="card-body pb-2">
+    <form method="get" action="/" class="row g-2 align-items-end">
+      <div class="col-12 col-md-4">
+        <label class="form-label small text-muted mb-1">Search</label>
+        <input
+          type="text" name="q"
+          class="form-control form-control-sm"
+          placeholder="Title, description, country…"
+          value="{{ filters.q }}"
+          autofocus
+        >
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small text-muted mb-1">Region</label>
+        <select name="region" class="form-select form-select-sm">
+          <option value="">All regions</option>
+          {% for r in regions %}
+            <option value="{{ r }}" {% if filters.region == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small text-muted mb-1">Country</label>
+        <input
+          type="text" name="country"
+          class="form-control form-control-sm"
+          placeholder="e.g. Kenya"
+          value="{{ filters.country }}"
+        >
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small text-muted mb-1">Significance</label>
+        <select name="significance" class="form-select form-select-sm">
+          <option value="">All</option>
+          <option value="high"   {% if filters.significance == 'high'   %}selected{% endif %}>High</option>
+          <option value="medium" {% if filters.significance == 'medium' %}selected{% endif %}>Medium</option>
+          <option value="low"    {% if filters.significance == 'low'    %}selected{% endif %}>Low</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Filter</button>
+        <a href="/" class="btn btn-outline-secondary btn-sm flex-grow-1">Clear</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ── Results count ── #}
+<div id="results" class="d-flex justify-content-between align-items-center mb-2 px-1">
+  <span class="text-muted small">
+    {{ policies|length }} polic{{ 'y' if policies|length == 1 else 'ies' }}
+    {% if filters.q or filters.region or filters.country or filters.significance %}
+      <span class="badge bg-secondary ms-1">filtered</span>
+    {% endif %}
+  </span>
+</div>
+
+{# ── Policy table ── #}
+{% if policies %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:100px">Significance</th>
+          <th>Title</th>
+          <th style="width:140px">Country</th>
+          <th style="width:160px">Region</th>
+          <th style="width:90px">Date</th>
+          <th>Tags</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in policies %}
+        <tr class="policy-row" onclick="location.href='/policy/{{ p.id }}'">
+          <td><span class="sig-badge sig-{{ p.significance }}">{{ p.significance }}</span></td>
+          <td>
+            <a href="/policy/{{ p.id }}" class="policy-link" onclick="event.stopPropagation()">{{ p.title }}</a>
+          </td>
+          <td>{{ p.country }}</td>
+          <td class="text-muted">{{ p.region }}</td>
+          <td class="text-muted">{{ (p.policy_date or '')[:10] or '—' }}</td>
+          <td>
+            {% for tag in p.tags[:4] %}
+              <span class="tag-pill">{{ tag }}</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="text-center py-5 text-muted">
+  <p class="mb-2">No policies match the current filters.</p>
+  <a href="/" class="btn btn-outline-primary btn-sm">Clear filters</a>
+</div>
+{% endif %}
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  var GEOJSON_URL = 'https://raw.githubusercontent.com/holtzy/D3-graph-gallery/master/DATA/world.geojson';
+
+  var map = L.map('policy-map', {
+    center: [20, 15],
+    zoom: 1.8,
+    minZoom: 1,
+    maxZoom: 6,
+    zoomSnap: 0.25,
+    scrollWheelZoom: false
+  });
+
+  // Color scale: grey → light blue → medium blue → dark blue → very dark blue
+  function getColor(n) {
+    if (!n)      return '#e2e8f0';
+    if (n >= 10) return '#0c2461';
+    if (n >= 6)  return '#1e3a8a';
+    if (n >= 3)  return '#2563eb';
+    return '#93c5fd';
+  }
+
+  // GeoJSON names (lowercase) that may differ from DB country names (lowercase)
+  var GEO_ALIASES = {
+    'viet nam':                              'vietnam',
+    'lao pdr':                               'laos',
+    "lao people's democratic republic":      'laos',
+    'iran (islamic republic of)':            'iran',
+    'syrian arab republic':                  'syria',
+    'bolivia (plurinational state of)':      'bolivia',
+    'united republic of tanzania':           'tanzania',
+    "côte d'ivoire":                         "ivory coast",
+    "cote d'ivoire":                         "ivory coast",
+    'democratic republic of the congo':      'dr congo',
+    'republic of the congo':                 'congo',
+    'eswatini':                              'swaziland',
+    'guinea-bissau':                         'guinea bissau',
+    'myanmar':                               'burma'
+  };
+
+  function matchCountry(geoName, dbLookup) {
+    var lower = (geoName || '').toLowerCase().trim();
+    if (dbLookup[lower]) return dbLookup[lower];
+    var alt = GEO_ALIASES[lower];
+    if (alt && dbLookup[alt]) return dbLookup[alt];
+    return null;
+  }
+
+  Promise.all([
+    fetch('/api/map-data').then(function (r) { return r.json(); }),
+    fetch(GEOJSON_URL).then(function (r) { return r.json(); })
+  ]).then(function (results) {
+    var counts = results[0];
+    var geo    = results[1];
+
+    // Build lookup: lowercase country name -> {name, count}
+    var dbLookup = {};
+    Object.keys(counts).forEach(function (name) {
+      dbLookup[name.toLowerCase()] = { name: name, count: counts[name] };
+    });
+
+    var geojsonLayer = L.geoJSON(geo, {
+      style: function (feature) {
+        var geoName = feature.properties.name || feature.properties.NAME || '';
+        var match   = matchCountry(geoName, dbLookup);
+        var n       = match ? match.count : 0;
+        return {
+          fillColor:   getColor(n),
+          weight:      0.5,
+          opacity:     1,
+          color:       '#ffffff',
+          fillOpacity: n ? 0.85 : 0.55
+        };
+      },
+      onEachFeature: function (feature, layer) {
+        var geoName = feature.properties.name || feature.properties.NAME || '';
+        var match   = matchCountry(geoName, dbLookup);
+        if (!match) return;
+
+        layer.on({
+          mouseover: function (e) {
+            e.target.setStyle({ weight: 2, color: '#f8fafc', fillOpacity: 1 });
+            e.target.bringToFront();
+          },
+          mouseout: function (e) {
+            geojsonLayer.resetStyle(e.target);
+          },
+          click: function (e) {
+            var name  = match.name;
+            var count = match.count;
+            L.popup({ maxWidth: 230 })
+              .setLatLng(e.target.getBounds().getCenter())
+              .setContent(
+                '<div style="text-align:center;padding:.2rem .4rem">' +
+                '<div style="font-size:.95rem;font-weight:700;margin-bottom:.25rem">' + name + '</div>' +
+                '<div style="color:#6b7280;font-size:.82rem;margin-bottom:.65rem">' +
+                  count + ' polic' + (count === 1 ? 'y' : 'ies') +
+                '</div>' +
+                '<a href="/?country=' + encodeURIComponent(name) + '#results" ' +
+                   'style="display:inline-block;background:#4a6cf7;color:#fff;' +
+                          'padding:.3em 1em;border-radius:.3rem;text-decoration:none;' +
+                          'font-size:.8rem;font-weight:600">' +
+                  'View Policies \u2192' +
+                '</a>' +
+                '</div>'
+              )
+              .openOn(map);
+          }
+        });
+      }
+    }).addTo(map);
+
+    // Legend
+    var legend = L.control({ position: 'bottomright' });
+    legend.onAdd = function () {
+      var div = L.DomUtil.create('div');
+      div.style.cssText = 'background:#fff;padding:.45rem .65rem;border-radius:.4rem;' +
+                          'font-size:.72rem;line-height:1.8;box-shadow:0 1px 5px rgba(0,0,0,.18)';
+      var rows = [
+        ['#e2e8f0', 'No policies'],
+        ['#93c5fd', '1–2'],
+        ['#2563eb', '3–5'],
+        ['#1e3a8a', '6–9'],
+        ['#0c2461', '10+']
+      ];
+      div.innerHTML = '<div style="font-weight:700;margin-bottom:.15rem;color:#12182b">Policies</div>' +
+        rows.map(function (r) {
+          return '<div><span style="display:inline-block;width:11px;height:11px;' +
+                 'background:' + r[0] + ';border-radius:2px;margin-right:.4rem;vertical-align:middle"></span>' +
+                 r[1] + '</div>';
+        }).join('');
+      return div;
+    };
+    legend.addTo(map);
+
+  }).catch(function (err) {
+    console.error('Map load error:', err);
+    document.getElementById('policy-map').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#6b7280;font-size:.85rem">' +
+      'Map unavailable — check network connection</div>';
+  });
+})();
+</script>
+
+{% endblock %}

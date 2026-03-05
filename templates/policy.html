@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}{{ policy.title }} — AI Policy Monitor{% endblock %}
+
+{% block content %}
+
+<div class="mb-3">
+  <a href="javascript:history.back()" class="btn btn-outline-secondary btn-sm">&larr; Back</a>
+</div>
+
+{# ── Policy detail card ── #}
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-start gap-3 mb-1">
+      <h4 class="card-title mb-0">{{ policy.title }}</h4>
+      <span class="sig-badge sig-{{ policy.significance }} flex-shrink-0 mt-1">{{ policy.significance }}</span>
+    </div>
+    <div class="text-muted mb-3">{{ policy.country }} &middot; {{ policy.region }}</div>
+
+    {% if policy.description %}
+    <p class="mb-3 lh-base">{{ policy.description }}</p>
+    {% endif %}
+
+    <hr class="my-3">
+
+    <div class="row g-3">
+      {% if policy.policy_date %}
+      <div class="col-auto">
+        <span class="text-muted small d-block">Policy date</span>
+        <strong>{{ (policy.policy_date or '')[:10] }}</strong>
+      </div>
+      {% endif %}
+      {% if policy.source_url %}
+      <div class="col-auto">
+        <span class="text-muted small d-block">Source</span>
+        <a href="{{ policy.source_url }}" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+      </div>
+      {% endif %}
+      <div class="col-auto">
+        <span class="text-muted small d-block">First seen</span>
+        <strong>{{ policy.first_seen[:10] }}</strong>
+      </div>
+      <div class="col-auto">
+        <span class="text-muted small d-block">Last seen</span>
+        <strong>{{ policy.last_seen[:10] }}</strong>
+      </div>
+      <div class="col-auto">
+        <span class="text-muted small d-block">Policy ID</span>
+        <strong>#{{ policy.id }}</strong>
+      </div>
+    </div>
+
+    {% if policy.tags %}
+    <div class="mt-3">
+      {% for tag in policy.tags %}
+        <span class="tag-pill">{{ tag }}</span>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{# ── Suggested citation ── #}
+<div class="card mb-4">
+  <div class="card-header" style="background:#f8f9fa;font-weight:600;">Suggested Citation</div>
+  <div class="card-body">
+    <p class="mb-2" id="citation-text" style="font-family:Georgia,serif;font-size:14px;">
+      Barnes, L. (2026). <em>{{ policy.title }}</em>. <em>Global South AI Policy Monitor</em>.
+      NYU Stern School of Business. Retrieved {{ last_updated }} from
+      <code>{{ request.host_url }}policy/{{ policy.id }}</code>
+    </p>
+    <button class="btn btn-sm btn-outline-secondary" onclick="
+      const el = document.getElementById('citation-text');
+      navigator.clipboard.writeText(el.innerText).then(() => {
+        this.textContent = 'Copied!';
+        setTimeout(() => this.textContent = 'Copy', 1800);
+      });
+    ">Copy</button>
+  </div>
+</div>
+
+{# ── Change history ── #}
+<h6 class="text-muted mb-3">Change History</h6>
+
+{% if history %}
+  {% for h in history %}
+  <div class="card mb-2 border-start border-3 {% if h.change_type == 'added' %}border-success{% else %}border-warning{% endif %}">
+    <div class="card-body py-2 px-3">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-bold small {% if h.change_type == 'added' %}text-success{% else %}text-warning{% endif %}">
+          {{ h.change_type | upper }}
+        </span>
+        <span class="text-muted small">
+          {{ h.changed_at[:19] | replace('T', ' ') }} &nbsp;&middot;&nbsp; run #{{ h.run_id }}
+        </span>
+      </div>
+
+      {% if h.change_type == 'updated' %}
+        {% if h.old_significance != h.new_significance %}
+        <div class="small mb-1">
+          <span class="text-muted">Significance:</span>
+          <span class="sig-badge sig-{{ h.old_significance }}">{{ h.old_significance }}</span>
+          &rarr;
+          <span class="sig-badge sig-{{ h.new_significance }}">{{ h.new_significance }}</span>
+        </div>
+        {% endif %}
+        {% if h.old_description != h.new_description %}
+        <div class="small text-muted mb-1">Description updated:</div>
+        <div class="bg-light rounded p-2 small">{{ h.new_description }}</div>
+        {% endif %}
+      {% else %}
+        <div class="small text-muted">{{ h.new_description }}</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+{% else %}
+  <p class="text-muted small">No history recorded yet.</p>
+{% endif %}
+
+{% endblock %}
